@@ -34,15 +34,47 @@ from pipeline import (
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_FILE = ROOT / "web_config.json"
+
+
+def _resolve_persist_dir() -> Path:
+    """选一个真正可写的持久化目录。
+    优先 /data/qindadi（Sealos 挂载的存储卷，重启后保留）；
+    若卷没挂好/没写权限，自动降级到 /tmp，保证程序不会因此启动失败。
+    降级后重启不保留数据，但至少服务能起来。可用 QINDADI_DATA_DIR 强制指定。"""
+    candidates: list[Path] = []
+    env = os.environ.get("QINDADI_DATA_DIR")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(Path("/data/qindadi"))
+    candidates.append(Path("/tmp/qindadi"))
+    for c in candidates:
+        try:
+            c.mkdir(parents=True, exist_ok=True)
+            probe = c / ".writetest"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return c
+        except Exception:
+            continue
+    return ROOT
+
+
 # 持久化目录：放在 /app 外面。Sealos 每次启动都会 git clone 覆盖整个 /app，
 # 如果任务状态/视频存在 /app 下，容器一重启就全没了 → 网页任务卡片消失。
-# 改存到 /data/qindadi（可用环境变量 QINDADI_DATA_DIR 覆盖），重启后保留。
-PERSIST_DIR = Path(os.environ.get("QINDADI_DATA_DIR", "/data/qindadi"))
-PERSIST_DIR.mkdir(parents=True, exist_ok=True)
-WORKSPACE = PERSIST_DIR / "web_workspace"
-WORKSPACE.mkdir(parents=True, exist_ok=True)
-DEFAULT_OUTPUT = PERSIST_DIR / "web_output"
-DEFAULT_OUTPUT.mkdir(parents=True, exist_ok=True)
+PERSIST_DIR = _resolve_persist_dir()
+print(f"[qindadi] persist dir = {PERSIST_DIR}", flush=True)
+
+
+def _safe_mkdir(p: Path) -> Path:
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return p
+
+
+WORKSPACE = _safe_mkdir(PERSIST_DIR / "web_workspace")
+DEFAULT_OUTPUT = _safe_mkdir(PERSIST_DIR / "web_output")
 
 
 def _display_path(p: Path) -> str:
