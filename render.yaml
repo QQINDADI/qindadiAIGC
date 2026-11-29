@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: jd-ai-video
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn -w 1 -k gthread --threads 8 --timeout 600 -b 0.0.0.0:$PORT web_app:app
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"

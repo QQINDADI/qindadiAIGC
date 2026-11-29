@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.idea/
+.screenshots/
+.uploads/
+
+# 含 API Key，禁止上传
+web_config.json
+
+# 运行时产物
+web_output/
+web_workspace/
+访问记录.log
+tunnel.log
+config.yml
+
+# 本地工具与打包文件（体积大，云端自行安装）
+cloudflared.exe
+*.zip
