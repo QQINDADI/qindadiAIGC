@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 import sys
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -81,6 +82,7 @@ class BatchRunner:
         self._reserved_outputs: set[str] = set()
         self._finished = False
         self._threads: list[threading.Thread] = []
+        self._claimed_ids: set[int] = set()  # 已被工作线程认领的任务 id，避免重复领取
         if options.title_api_key.strip() and options.title_prompt.strip():
             self.titles = ZhipuClient(options.title_api_key)
         else:
@@ -115,6 +117,21 @@ class BatchRunner:
     def is_running(self) -> bool:
         return not self._finished
 
+    def add_jobs(self, new_jobs: list["Job"]) -> None:
+        """运行中追加任务：加入队列并补足工作线程。"""
+        if not new_jobs:
+            return
+        with self._lock:
+            self.jobs.extend(new_jobs)
+            alive = sum(1 for t in self._threads if t.is_alive())
+        need = min(self.options.concurrency, len(new_jobs) + alive) - alive
+        for i in range(max(0, need)):
+            thread = threading.Thread(
+                target=self._worker, name=f"i2v-add{i}", daemon=True
+            )
+            self._threads.append(thread)
+            thread.start()
+
     # ---------- 调度 ----------
 
     def _join(self) -> None:
@@ -130,9 +147,18 @@ class BatchRunner:
         while not self.stop_event.is_set():
             self._wait_if_paused()
             with self._lock:
-                job = next((j for j in self.jobs if j.status == WAITING), None)
+                job = None
+                for j in self.jobs:
+                    if id(j) in self._claimed_ids:
+                        continue
+                    # 等待中的新任务，或已提交云端、服务重启后需要接回的任务
+                    if j.status == WAITING or (
+                        j.task_id and j.status in (SUBMITTING, GENERATING, DOWNLOADING)
+                    ):
+                        job = j
+                        break
                 if job is not None:
-                    job.status = UPLOADING  # 先占位，避免被其他线程重复领取
+                    self._claimed_ids.add(id(job))  # 用对象 id 认领，不改动任务状态
             if job is None:
                 return
             self._run_job(job)
@@ -143,9 +169,63 @@ class BatchRunner:
 
     # ---------- 单个任务 ----------
 
+    def _resume_inflight(self, job: Job) -> None:
+        """接回已提交到云端的任务（服务重启后续传）：轮询到完成，再下载或标记待下载。"""
+        try:
+            detail = self._poll(job, job.task_id)
+            self._check_stop()
+            try:
+                refreshed = self.api.get_video(job.task_id)
+                if refreshed.get("url"):
+                    detail = refreshed
+            except ApiError:
+                pass
+            out = Path(job.output) if job.output else self._output_path(job.path)
+            if not self.options.auto_download:
+                self._update(
+                    job,
+                    READY,
+                    progress=100,
+                    output=str(out),
+                    video_url=detail.get("url", ""),
+                    note="生成完成，点击下载",
+                )
+                self._log("success", f"{job.path.name} 生成完成（重启后自动接回），待下载")
+                return
+            self._update(job, DOWNLOADING, progress=100, note="服务重启后续传中")
+            url = detail.get("url", "")
+            try:
+                self.api.download_video(
+                    job.task_id, out, url, self.stop_event.is_set
+                )
+            except ApiError as exc:
+                if exc.status != 404:
+                    raise
+                refreshed = self.api.get_video(job.task_id)
+                self.api.download_video(
+                    job.task_id, out, refreshed.get("url", ""), self.stop_event.is_set
+                )
+            self._update(
+                job, COMPLETED, progress=100, output=str(out),
+                note="已保存到输出文件夹（重启后续传）",
+            )
+            self._log("success", f"{job.path.name} 重启后续传完成 → {out.name}")
+        except Cancelled:
+            self._update(job, STOPPED, note="已停止")
+        except ApiError as exc:
+            self._update(job, FAILED, note=exc.message)
+            self._log("error", f"{job.path.name} 续传失败：{exc.message}")
+        except Exception as exc:  # noqa: BLE001
+            self._update(job, FAILED, note=str(exc))
+            self._log("error", f"{job.path.name} 续传异常：{exc}")
+
     def _run_job(self, job: Job) -> None:
         try:
             self._check_stop()
+            # 服务重启续传：该任务已提交到云端，直接接回轮询，不重复提交
+            if job.task_id and job.status in (SUBMITTING, GENERATING, DOWNLOADING):
+                self._resume_inflight(job)
+                return
             prompt = build_prompt(job.path, self.options.prompt_template)
 
             self._wait_if_paused()
@@ -184,6 +264,7 @@ class BatchRunner:
             self._check_stop()
             self._update(job, SUBMITTING, progress=1, note="")
             video_id = self._submit(prompt, file_id)
+            self._log("info", f"{job.path.name} 已提交，任务号：{video_id}")
             self._update(job, GENERATING, task_id=video_id, progress=2)
 
             detail = self._poll(job, video_id)
@@ -243,6 +324,9 @@ class BatchRunner:
             self._update(job, STOPPED, note="已停止")
         except ApiError as exc:
             note = exc.message
+            tid = getattr(job, "task_id", "") or ""
+            if tid and str(exc.status) in ("401", "403"):
+                note = f"{note}（任务号 {tid}）"
             if _is_moderation_error(exc.message):
                 note = self._drop_rejected(job)
             self._update(job, FAILED, note=note)
@@ -329,6 +413,10 @@ class BatchRunner:
                 message = (
                     error.get("message") if isinstance(error, dict) else None
                 ) or "任务生成失败"
+                self._log(
+                    "error",
+                    f"{job.path.name} 云端返回失败详情：{json.dumps(detail, ensure_ascii=False)[:600]}",
+                )
                 raise ApiError(0, str(message))
             if status in ("queued", "pending"):
                 if job.note != "云端排队中":
