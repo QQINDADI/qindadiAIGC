@@ -207,6 +207,15 @@
 
   .start-bar { display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px; }
   @media (max-width:640px){ .row-2{grid-template-columns:1fr;} .stats{grid-template-columns:repeat(2,1fr);} .start-bar{grid-template-columns:1fr;} .conn-row{grid-template-columns:1fr;} }
+/* ---------- 找回消失的任务 ---------- */
+.recover-box{margin:14px 0 4px;border:1px dashed #d9a441;border-radius:10px;background:#fffaf0;overflow:hidden}
+.recover-head{padding:9px 14px;font-size:12.5px;color:#b07b1e;cursor:pointer;user-select:none}
+.recover-head:hover{background:#fff3d6}
+.recover-body{padding:10px 14px 12px;border-top:1px dashed #e8c98a;background:#fff}
+.recover-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.recover-row input{flex:1;min-width:200px;padding:8px 10px;border:1px solid #e0c98a;border-radius:7px;font-size:13px;background:#fff}
+.recover-row input:focus{outline:none;border-color:#d9a441}
+.recover-tip{margin-top:8px;font-size:11.5px;color:#9a7a3a;line-height:1.6}
 </style>
 </head>
 <body>
@@ -330,6 +339,19 @@
         <span style="font-size:12px; color:var(--muted); white-space:nowrap;">总进度</span>
         <div class="progress-bar"><div id="pbar" style="width:0%"></div></div>
         <span class="pct" id="ppct">0%</span>
+      </div>
+    </div>
+
+    <!-- 找回消失的任务 -->
+    <div class="recover-box">
+      <div class="recover-head" id="recover-toggle">任务从网页消失了？点此用任务号找回 ›</div>
+      <div class="recover-body" id="recover-body" hidden>
+        <div class="recover-row">
+          <input type="text" id="recover-id" placeholder="粘贴中转站日志里的任务号（task_id）" />
+          <input type="text" id="recover-name" placeholder="给它起个名（可选）" />
+          <button class="btn-start" id="btn-recover" style="padding:8px 18px;">接回任务</button>
+        </div>
+        <div class="recover-tip">从中转站日志里复制那个「还在生成」的任务号，粘贴到上面点接回，服务会自动接着等它生成完，生成好就会出现在下方列表里。</div>
       </div>
     </div>
 
@@ -824,6 +846,34 @@ document.addEventListener('keydown', (e) => {
 /* ---------- 全屏播放时临时取消整页缩放，避免视频被拉伸 ---------- */
 document.addEventListener('fullscreenchange', () => {
   document.documentElement.style.zoom = document.fullscreenElement ? '1' : '';
+});
+
+/* ---------- 找回消失的任务 ---------- */
+$('recover-toggle').addEventListener('click', () => {
+  const body = $('recover-body');
+  body.hidden = !body.hidden;
+  $('recover-toggle').textContent = body.hidden
+    ? '任务从网页消失了？点此用任务号找回 ›'
+    : '任务从网页消失了？用任务号找回 ∨';
+  if (!body.hidden) $('recover-id').focus();
+});
+$('btn-recover').addEventListener('click', async () => {
+  const task_id = $('recover-id').value.trim();
+  const name = $('recover-name').value.trim();
+  if (!task_id) { alert('请先填写任务号'); return; }
+  const btn = $('btn-recover');
+  btn.disabled = true; btn.textContent = '接回中…';
+  try {
+    const r = await fetch('/api/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id, name }),
+    });
+    const j = await r.json();
+    if (!j.ok) { alert('找回失败：' + (j.message || '未知错误')); }
+    else { $('recover-id').value = ''; $('recover-name').value = ''; poll(); }
+  } catch (err) { alert('找回失败：' + err); }
+  finally { btn.disabled = false; btn.textContent = '接回任务'; }
 });
 
 /* ---------- 启动 ---------- */
