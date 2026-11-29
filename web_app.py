@@ -41,14 +41,6 @@ def _display_path(p: Path) -> str:
 
 app = Flask(__name__, static_folder=str(ROOT / "web"), static_url_path="")
 
-
-@app.after_request
-def _no_cache_html(resp):
-    """HTML 不缓存，避免浏览器还在用旧的页面布局。"""
-    if resp.mimetype == "text/html":
-        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-    return resp
-
 # ---------- 运行时状态（线程安全） ----------
 _lock = threading.Lock()
 _runner: "BatchRunner | None" = None
@@ -140,24 +132,8 @@ def save_config(cfg: dict) -> None:
 
 
 # ---------- 路由 ----------
-VISIT_LOG = ROOT / "访问记录.log"
-
-
-def _record_visit() -> None:
-    """把每次打开首页的访问写入「访问记录.log」。"""
-    try:
-        ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "-")
-        ip = ip.split(",")[0].strip()
-        ua = request.headers.get("User-Agent", "-")
-        with VISIT_LOG.open("a", encoding="utf-8") as f:
-            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}\t{ip}\t{ua}\n")
-    except Exception:  # noqa: BLE001
-        pass
-
-
 @app.get("/")
 def index():
-    _record_visit()
     return app.send_static_file("index.html")
 
 
@@ -193,6 +169,9 @@ def api_test():
 @app.post("/api/start")
 def api_start():
     global _runner, _jobs, _logs, _run_id, _output_dir, _api_key, _paused
+    with _lock:
+        if _runner is not None:
+            return jsonify({"ok": False, "message": "已有任务在运行"}), 400
 
     key = (request.form.get("key") or "").strip()
     prompt = request.form.get("prompt") or ""
@@ -208,49 +187,11 @@ def api_start():
     skip_existing = request.form.get("skip_existing") == "1"
     include_subdirs = request.form.get("include_subdirs") == "1"
     out = (request.form.get("output_dir") or "").strip()
-    model = api_client.KLING_DEFAULT_MODEL
 
     if not key:
         return jsonify({"ok": False, "message": "请填写 API Key"}), 400
     if not prompt.strip():
         return jsonify({"ok": False, "message": "请填写提示词"}), 400
-
-    # ---------- 运行中：把新加的图片追加到当前批次 ----------
-    with _lock:
-        running_runner = _runner
-        rid_now = _run_id
-        existing_names = {j.path.name for j in _jobs}
-    if running_runner is not None and running_runner.is_running():
-        inp_now = WORKSPACE / (rid_now or uuid.uuid4().hex[:8]) / "input"
-        inp_now.mkdir(parents=True, exist_ok=True)
-        added: list[Path] = []
-        for f in request.files.getlist("images"):
-            name = Path((f.filename or "").replace("\\", "/")).name
-            if not name or name in existing_names:
-                continue
-            target = inp_now / name
-            try:
-                f.save(target)
-            except Exception:
-                continue
-            existing_names.add(name)
-            added.append(target)
-        if not added:
-            return jsonify({"ok": False, "message": "没有新的图片可追加"}), 400
-        with _lock:
-            # 再核一次，避免并发请求把同一张图追加两次
-            existed = {j.path.name for j in _jobs}
-            added = [p for p in added if p.name not in existed]
-            if not added:
-                return jsonify({"ok": False, "message": "没有新的图片可追加"}), 400
-            base = len(_jobs)
-            new_jobs = [Job(index=base + i, path=p) for i, p in enumerate(added)]
-        # 只通过 runner 追加；_jobs 与 runner.jobs 是同一个列表，不能再 extend 一次
-        running_runner.add_jobs(new_jobs)
-        _log("info", f"已追加 {len(new_jobs)} 张素材到当前批次")
-        return jsonify(
-            {"ok": True, "run_id": rid_now, "count": len(new_jobs), "appended": True}
-        )
 
     rid = uuid.uuid4().hex[:8]
     run_dir = WORKSPACE / rid
@@ -284,7 +225,7 @@ def api_start():
         prompt_template=prompt.strip(),
         size=size,
         seconds=11,
-        model=model,
+        model=api_client.KLING_DEFAULT_MODEL,
         concurrency=concurrency,
         poll_interval=poll_interval,
         skip_existing=skip_existing,
@@ -308,7 +249,7 @@ def api_start():
     def work() -> None:
         global _runner
         api = api_client.VideoApi(
-            token=key, model=model, channel="channel1"
+            token=key, model=api_client.KLING_DEFAULT_MODEL, channel="channel1"
         )
         runner = BatchRunner(api, jobs, options, _emit)
         with _lock:
@@ -328,81 +269,12 @@ def api_start():
     return jsonify({"ok": True, "run_id": rid, "count": len(images)})
 
 
-@app.post("/api/job/delete")
-def api_job_delete():
-    """从生成结果里移除一个任务（不删除已输出的视频文件）。"""
-    data = request.get_json(silent=True) or {}
-    name = (data.get("name") or "").strip()
-    if not name:
-        return jsonify({"ok": False, "message": "缺少任务名称"}), 400
-    with _lock:
-        before = len(_jobs)
-        _jobs[:] = [j for j in _jobs if j.path.name != name]
-        removed = before - len(_jobs)
-    if not removed:
-        return jsonify({"ok": False, "message": "任务不存在"}), 404
-    _log("info", f"已从生成结果移除：{name}")
-    return jsonify({"ok": True, "removed": removed})
-
-
-@app.get("/api/history")
-def api_history():
-    """扫描输出文件夹里的成片，作为历史生成记录（刷新/重启后依然可见）。"""
-    with _lock:
-        od = _output_dir or DEFAULT_OUTPUT
-    items = []
-    if od.exists():
-        files = [p for p in od.rglob("*") if p.is_file() and p.suffix.lower() == ".mp4"]
-        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        for p in files[:300]:
-            st = p.stat()
-            items.append(
-                {
-                    "name": p.name,
-                    "rel": p.relative_to(od).as_posix(),
-                    "size": st.st_size,
-                    "mtime": int(st.st_mtime),
-                }
-            )
-    return jsonify({"ok": True, "dir": _display_path(od), "items": items})
-
-
-@app.post("/api/history/delete")
-def api_history_delete():
-    """删除一条历史成片（同时删除输出文件夹里的文件）。"""
-    data = request.get_json(silent=True) or {}
-    rel = (data.get("rel") or "").strip()
-    if not rel:
-        return jsonify({"ok": False, "message": "缺少文件名"}), 400
-    with _lock:
-        od = _output_dir or DEFAULT_OUTPUT
-    target = (od / rel).resolve()
-    try:
-        target.relative_to(od.resolve())
-    except ValueError:
-        return jsonify({"ok": False, "message": "非法路径"}), 400
-    if not target.is_file():
-        return jsonify({"ok": False, "message": "文件不存在"}), 404
-    try:
-        target.unlink()
-    except OSError as e:
-        return jsonify({"ok": False, "message": f"删除失败：{e}"}), 500
-    _log("info", f"已删除历史成片：{target.name}")
-    return jsonify({"ok": True})
-
-
 @app.get("/api/state")
 def api_state():
     with _lock:
         running = _runner is not None
         paused = _paused
-        seen_paths = set()
-        jobs_view = []
-        for j in _jobs:
-            if j.path in seen_paths:
-                continue
-            seen_paths.add(j.path)
-            jobs_view.append(_job_view(j))
+        jobs_view = [_job_view(j) for j in _jobs]
         stats = _stats()
         logs = list(_logs[-300:])
         rid = _run_id
@@ -540,26 +412,15 @@ def api_download(rid: str, index: int):
 @app.get("/api/media/<rid>/<path:filename>")
 def api_media(rid: str, filename: str):
     with _lock:
-        od = _output_dir or DEFAULT_OUTPUT
+        od = _output_dir
     if not od:
         abort(404)
     return send_from_directory(str(od), filename, as_attachment=False)
 
 
 if __name__ == "__main__":
-    import os
-    import socket
-
-    # 云端平台会用 PORT 环境变量指定端口，本地默认 5050
-    port = int(os.environ.get("PORT", "5050"))
-    # 已在运行（开机自启的实例）时不再重复占端口，直接退出
-    with socket.socket() as probe:
-        probe.settimeout(0.5)
-        if probe.connect_ex(("127.0.0.1", port)) == 0:
-            print(f"服务已经在运行：http://127.0.0.1:{port}")
-            raise SystemExit(0)
     print("=" * 56)
     print("  秦大地AI京东短视频带货（网页版）已启动")
-    print(f"  请在浏览器打开：http://127.0.0.1:{port}")
+    print("  请在浏览器打开：http://127.0.0.1:5050")
     print("=" * 56)
-    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
+    app.run(host="127.0.0.1", port=5050, debug=False, threaded=True)

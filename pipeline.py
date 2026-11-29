@@ -8,7 +8,6 @@ import threading
 import time
 import uuid
 import sys
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -116,21 +115,6 @@ class BatchRunner:
     def is_running(self) -> bool:
         return not self._finished
 
-    def add_jobs(self, new_jobs: list["Job"]) -> None:
-        """运行中追加任务：加入队列并补足工作线程。"""
-        if not new_jobs:
-            return
-        with self._lock:
-            self.jobs.extend(new_jobs)
-            alive = sum(1 for t in self._threads if t.is_alive())
-        need = min(self.options.concurrency, len(new_jobs) + alive) - alive
-        for i in range(max(0, need)):
-            thread = threading.Thread(
-                target=self._worker, name=f"i2v-add{i}", daemon=True
-            )
-            self._threads.append(thread)
-            thread.start()
-
     # ---------- 调度 ----------
 
     def _join(self) -> None:
@@ -200,7 +184,6 @@ class BatchRunner:
             self._check_stop()
             self._update(job, SUBMITTING, progress=1, note="")
             video_id = self._submit(prompt, file_id)
-            self._log("info", f"{job.path.name} 已提交，任务号：{video_id}")
             self._update(job, GENERATING, task_id=video_id, progress=2)
 
             detail = self._poll(job, video_id)
@@ -260,9 +243,6 @@ class BatchRunner:
             self._update(job, STOPPED, note="已停止")
         except ApiError as exc:
             note = exc.message
-            tid = getattr(job, "task_id", "") or ""
-            if tid and str(exc.status) in ("401", "403"):
-                note = f"{note}（任务号 {tid}）"
             if _is_moderation_error(exc.message):
                 note = self._drop_rejected(job)
             self._update(job, FAILED, note=note)
@@ -349,10 +329,6 @@ class BatchRunner:
                 message = (
                     error.get("message") if isinstance(error, dict) else None
                 ) or "任务生成失败"
-                self._log(
-                    "error",
-                    f"{job.path.name} 云端返回失败详情：{json.dumps(detail, ensure_ascii=False)[:600]}",
-                )
                 raise ApiError(0, str(message))
             if status in ("queued", "pending"):
                 if job.note != "云端排队中":
