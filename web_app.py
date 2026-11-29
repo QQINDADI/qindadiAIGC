@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import threading
 import time
 import uuid
@@ -32,10 +34,15 @@ from pipeline import (
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_FILE = ROOT / "web_config.json"
-WORKSPACE = ROOT / "web_workspace"
-WORKSPACE.mkdir(exist_ok=True)
-DEFAULT_OUTPUT = ROOT / "web_output"
-DEFAULT_OUTPUT.mkdir(exist_ok=True)
+# 持久化目录：放在 /app 外面。Sealos 每次启动都会 git clone 覆盖整个 /app，
+# 如果任务状态/视频存在 /app 下，容器一重启就全没了 → 网页任务卡片消失。
+# 改存到 /data/qindadi（可用环境变量 QINDADI_DATA_DIR 覆盖），重启后保留。
+PERSIST_DIR = Path(os.environ.get("QINDADI_DATA_DIR", "/data/qindadi"))
+PERSIST_DIR.mkdir(parents=True, exist_ok=True)
+WORKSPACE = PERSIST_DIR / "web_workspace"
+WORKSPACE.mkdir(parents=True, exist_ok=True)
+DEFAULT_OUTPUT = PERSIST_DIR / "web_output"
+DEFAULT_OUTPUT.mkdir(parents=True, exist_ok=True)
 
 
 def _display_path(p: Path) -> str:
@@ -64,8 +71,8 @@ _run_id: str | None = None
 _output_dir: Path | None = None
 _api_key: str = ""
 _paused = False
-# 运行状态落盘文件：容器/进程重启后恢复任务，避免网页上任务卡片消失
-STATE_FILE = ROOT / "runtime_state.json"
+# 运行状态落盘文件：存到持久目录，容器/进程重启后恢复任务，避免网页上任务卡片消失
+STATE_FILE = PERSIST_DIR / "runtime_state.json"
 _options: "Options | None" = None
 
 
@@ -230,8 +237,28 @@ def _save_state(force: bool = False) -> None:
         pass
 
 
+def _migrate_legacy() -> None:
+    """旧版本把状态/视频存在 /app 下（会被 git clone 清空）。首次启动迁移到持久目录，避免丢数据。"""
+    if not STATE_FILE.exists():
+        old_state = ROOT / "runtime_state.json"
+        if old_state.exists():
+            try:
+                STATE_FILE.write_text(old_state.read_text(encoding="utf-8"), encoding="utf-8")
+            except OSError:
+                pass
+    old_out = ROOT / "web_output"
+    if old_out.is_dir():
+        for f in old_out.iterdir():
+            if f.is_file() and not (DEFAULT_OUTPUT / f.name).exists():
+                try:
+                    shutil.copy2(f, DEFAULT_OUTPUT / f.name)
+                except OSError:
+                    pass
+
+
 def _load_state() -> None:
     """进程启动时从磁盘恢复上次的运行状态。"""
+    _migrate_legacy()
     global _jobs, _run_id, _output_dir, _api_key, _paused, _options
     if not STATE_FILE.exists():
         return
