@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>京东AI带货短视频</title>
+<link rel="icon" type="image/png" href="assets/avatar.png" />
+<link rel="apple-touch-icon" href="assets/avatar.png" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0b; --bg-2: #101013; --card: #17171a; --card-2: #1f1f23;
+    --border: #2b2b30; --border-strong: #3a3a40;
+    --text: #f1f1f2; --muted: #8a8a92; --line: #232327;
+    --accent: #f97316; --accent-hover: #ea580c; --accent-soft: rgba(249,115,22,.12);
+    --green: #10b981; --red: #ef4444; --blue: #3b82f6;
+  }
+  html, body { background: var(--bg); color: var(--text); font-family: "Microsoft YaHei","PingFang SC","Segoe UI",sans-serif; font-size: 15px; }
+  /* 整页等比缩放：只改 --page-scale 即可（1 = 原始大小，0.5 = 缩小一半） */
+  html { --page-scale: 0.8; zoom: var(--page-scale); }
+  a { color: var(--accent); text-decoration: none; }
+
+  /* 顶栏 */
+  .header { background: linear-gradient(90deg,#0d0d0f,#16161a); border-bottom: 1px solid var(--border); padding: 35px 30px 18px; display:flex; align-items:center; justify-content:space-between; position: sticky; top:0; z-index:10; }
+  .header .brand { display:flex; align-items:center; gap:12px; }
+  .header .logo { width:38px; height:38px; border-radius:10px; background: linear-gradient(135deg,var(--accent),#fb923c); display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff; font-size:17px; }
+  .header h1 { font-size:20px; font-weight:700; letter-spacing:.5px; }
+  .header .price { font-size:17px; font-weight:700; color:#fff; letter-spacing:.3px; }
+  .contact-btn { background:var(--card-2); color:var(--text); border:1px solid var(--border-strong); font-size:20px; font-weight:600; padding:12px 25px; border-radius:999px; }
+  .contact-btn:hover { border-color:var(--accent); color:var(--accent); }
+
+  /* 联系方式弹窗 */
+  .modal { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; }
+  .modal[hidden] { display:none; }
+  .modal-mask { position:absolute; inset:0; background:rgba(0,0,0,.75); }
+  .modal-box { position:relative; background:var(--card); border:1px solid var(--border-strong); border-radius:16px; padding:20px 24px 24px; box-shadow:0 20px 60px rgba(0,0,0,.6); max-width:calc(100vw - 48px); }
+  .modal-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+  .modal-head .t { font-size:16px; font-weight:700; }
+  .modal-head .x { width:32px; height:32px; border-radius:8px; background:var(--card-2); border:1px solid var(--border-strong); color:var(--muted); font-size:18px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .modal-head .x:hover { color:var(--accent); border-color:var(--accent); }
+  .modal-body { display:flex; gap:20px; }
+  .modal-body figure { margin:0; text-align:center; }
+  .modal-body img { width:520px; max-width:100%; height:auto; border-radius:10px; display:block; border:1px solid var(--border); }
+  .modal-body img.img-batch { width:720px; }
+  .modal-body figcaption { font-size:13px; color:var(--muted); margin-top:8px; max-width:720px; line-height:1.7; }
+  .modal-body figcaption.txt-long {
+    margin: 0 0 12px; max-width: 720px; text-align: center;
+    font-size: 18px; font-weight: 800; line-height: 1.9; color: #fff6ea;
+    background: linear-gradient(90deg, rgba(249,115,22,.30), rgba(251,146,60,.10));
+    border: 1px solid rgba(249,115,22,.55); border-radius: 10px;
+    padding: 10px 16px; text-shadow: 0 2px 6px rgba(0,0,0,.65);
+  }
+  @media (max-width:640px) { .modal-body { flex-direction:column; align-items:center; } }
+
+  /* 品牌行：橙底白「秦」图标（与顶部 logo 同风格） + AI京东短视频带货 */
+  .brand-line { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .qlogo { width:34px; height:34px; border-radius:9px; background: linear-gradient(135deg,var(--accent),#fb923c); display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff; font-size:16px; flex-shrink:0; }
+  .brand-line-text { font-size:16px; font-weight:700; }
+
+  /* 左侧导航栏 */
+  html { scroll-behavior: smooth; scroll-padding-top: 90px; }
+  body { padding-left: 330px; }
+  .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 330px; background: #0d0d0f; border-right: 1px solid var(--border); z-index: 30; display: flex; flex-direction: column; padding: 27px 0; }
+  .side-brand { display: flex; align-items: center; gap: 15px; padding: 0 27px 24px; border-bottom: 1px solid var(--border); margin-bottom: 15px; }
+  .side-logo { width: 54px; height: 54px; border-radius: 15px; background: linear-gradient(135deg,var(--accent),#fb923c); display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; font-size: 25.5px; flex-shrink: 0; }
+  .side-brand-name { font-size: 22.5px; font-weight: 700; line-height: 1.3; }
+  .side-nav { flex: 1; overflow-y: auto; padding: 9px 15px; }
+  .side-nav a { display: flex; align-items: center; gap: 15px; padding: 15px 18px; border-radius: 13.5px; color: var(--muted); font-size: 20px; text-decoration: none; margin-bottom: 3px; transition: all .15s; }
+  .side-nav a:hover { background: var(--card-2); color: var(--text); }
+  .side-nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .side-nav a .ic { width: 27px; text-align: center; font-size: 22.5px; flex-shrink: 0; }
+  .side-foot { padding: 18px 27px; font-size: 16.5px; color: var(--muted); border-top: 1px solid var(--border); }
+  .side-foot b { color: var(--accent); }
+  .side-todo { margin: 0 20px 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  .side-todo .st-title { font-size: 14px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+  .side-todo .st-text { font-size: 13px; color: var(--muted); line-height: 1.75; }
+  @media (max-width: 768px) { .sidebar { display: none; } body { padding-left: 0; } }
+
+  .container { max-width: 1280px; margin: 0 auto; padding: 28px 22px 64px; }
+
+  .card { background: var(--card); border:1px solid var(--border); border-radius:16px; padding:20px 24px; margin-bottom:20px; }
+  .card h3 { font-size:15px; font-weight:700; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
+  .card h3 .dot { width:7px; height:7px; border-radius:50%; background:var(--accent); display:inline-block; }
+  .card h3 .sub { font-size:12px; color:var(--muted); font-weight:400; }
+  .card h3 .tip { font-size:14px; font-weight:700; color:#fff; margin-left:6px; }
+
+  label.field { display:block; margin-bottom:12px; }
+  label.field > span { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width:100%; padding:11px 13px; border:1px solid var(--border-strong); border-radius:10px;
+    font-size:14px; font-family:inherit; background:var(--card-2); color:var(--text); outline:none;
+  }
+  input:focus, select:focus, textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  textarea { resize:vertical; min-height:150px; line-height:1.7; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:130px; }
+  .row-2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+
+  button { cursor:pointer; font-family:inherit; border:none; border-radius:10px; font-size:14px; padding:11px 20px; transition:all .15s; }
+  .btn { background:var(--accent); color:#fff; font-weight:600; }
+  .btn:hover { background:var(--accent-hover); }
+  .btn-ghost { background:var(--card-2); color:var(--text); border:1px solid var(--border-strong); }
+  .btn-ghost:hover { border-color:var(--accent); color:var(--accent); }
+  .btn-green { background:var(--green); color:#fff; }
+  .btn-green:hover { filter:brightness(.92); }
+  .btn-red { background:var(--red); color:#fff; }
+  .btn-red:hover { filter:brightness(.92); }
+  .btn:disabled, button:disabled { opacity:.45; cursor:not-allowed; }
+  .btn-start { background:var(--accent); color:#fff; font-size:17px; font-weight:700; padding:16px; letter-spacing:2px; flex:2; }
+  .btn-start:hover { background:var(--accent-hover); }
+
+  .check { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--text); margin-bottom:10px; }
+  .check input { width:auto; accent-color:var(--accent); }
+
+  /* 连接行 */
+  .conn-row { display:grid; grid-template-columns:1fr auto auto; gap:12px; align-items:center; }
+  .badge { font-size:12px; padding:6px 14px; border-radius:999px; background:rgba(255,255,255,.06); border:1px solid var(--border-strong); color:var(--muted); }
+  .badge.ok { background:rgba(16,185,129,.12); color:var(--green); border-color:rgba(16,185,129,.35); }
+  .badge.err { background:rgba(239,68,68,.12); color:var(--red); border-color:rgba(239,68,68,.35); }
+
+  /* 上传区 */
+  .dropzone { border:1.5px dashed var(--border-strong); border-radius:14px; padding:30px; text-align:center; background:var(--card-2); transition:border-color .15s; cursor:pointer; }
+  .dropzone:hover { border-color:var(--accent); }
+  .dropzone .plus { font-size:32px; color:var(--accent); margin-bottom:8px; }
+  .dropzone .dz-hint { font-size:13px; color:var(--muted); }
+  .thumbs { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:10px; margin-top:14px; }
+  .thumb-item { position:relative; aspect-ratio:1; border-radius:10px; overflow:hidden; background:#000; border:1px solid var(--border); }
+  .thumb-item img { width:100%; height:100%; object-fit:cover; }
+  .thumb-item .rm { position:absolute; top:4px; right:4px; width:20px; height:20px; border-radius:50%; background:rgba(0,0,0,.6); color:#fff; font-size:13px; line-height:20px; text-align:center; cursor:pointer; }
+
+  /* 进度 */
+  .progress-wrap { display:flex; align-items:center; gap:14px; margin:8px 0 6px; }
+  .progress-bar { flex:1; height:13px; background:var(--line); border-radius:7px; overflow:hidden; }
+  .progress-bar > div { height:100%; background:linear-gradient(90deg,var(--accent),#fb923c); transition:width .3s; }
+  .progress-wrap .pct { font-size:13px; font-weight:700; color:var(--accent); min-width:48px; text-align:right; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:12px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; text-align:center; }
+  .stat .num { font-size:28px; font-weight:700; }
+  .stat .lbl { font-size:12px; color:var(--muted); margin-top:3px; }
+  .stat.total .num { color:var(--text); }
+  .stat.running .num { color:var(--blue); }
+  .stat.done .num { color:var(--green); }
+  .stat.failed .num { color:var(--red); }
+
+  .section-title { display:flex; align-items:center; justify-content:space-between; margin:10px 0 12px; }
+  .section-title .t { font-size:15px; font-weight:700; }
+  .section-title .count { font-size:12px; color:var(--muted); font-weight:400; }
+
+  /* 视频卡片网格 */
+  .vgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:18px; }
+  .vcard { background:var(--card); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+  .vthumb { position:relative; aspect-ratio:9/16; background:#000; display:flex; align-items:center; justify-content:center; }
+  .vthumb video { width:100%; height:100%; object-fit:cover; display:block; }
+  /* 全屏播放时保持原比例，不拉伸、不裁切（所有视频统一生效） */
+  video:fullscreen { width:100vw !important; height:100vh !important; object-fit:contain !important; background:#000; }
+  video:-webkit-full-screen { width:100vw !important; height:100vh !important; object-fit:contain !important; background:#000; }
+  .vspinner { position:absolute; width:40px; height:40px; border:3px solid rgba(255,255,255,.15); border-top-color:var(--accent); border-radius:50%; animation:spin 0.9s linear infinite; display:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .vmeta { padding:12px 14px; }
+  .vname { font-size:13px; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-bottom:7px; }
+  .vrow { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; }
+  .vprog { font-size:12px; color:var(--muted); }
+  .vnote { font-size:12px; color:var(--muted); min-height:16px; margin-bottom:9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vbar { height:6px; background:var(--line); border-radius:999px; overflow:hidden; margin-bottom:8px; }
+  .vbar > div { height:100%; width:0; background:linear-gradient(90deg,var(--accent),#fb923c); transition:width .3s; }
+  .btn-dl { background:var(--accent); color:#fff; font-size:12.5px; padding:8px 14px; border-radius:8px; font-weight:600; width:100%; }
+  .btn-dl:hover { background:var(--accent-hover); }
+  .dl-link { display:block; text-align:center; font-size:12.5px; color:var(--accent); padding:8px; border:1px solid var(--border-strong); border-radius:8px; }
+  .dl-link:hover { border-color:var(--accent); }
+  .btn-del { margin-top:6px; width:100%; background:#2a2a2e; color:#ff7676; border:1px solid #4a2b2b; font-size:12.5px; padding:7px 14px; border-radius:8px; font-weight:600; }
+  .btn-del:hover { background:#3a2020; border-color:#ff7676; }
+  .vactions { display:block; }
+  .hlist { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:14px; }
+  .hitem { background:#161618; border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+  .hitem video { width:100%; aspect-ratio:9/16; object-fit:cover; background:#000; display:block; }
+  .hitem .hmeta { padding:9px 10px; }
+  .hitem .hname { font-size:12px; color:#d6d6d6; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .hitem .hrow { display:flex; gap:6px; margin-top:8px; }
+  .hitem .hrow a, .hitem .hrow button { flex:1; text-align:center; font-size:12px; padding:6px 0; border-radius:7px; font-weight:600; }
+  .hitem .hrow a { color:var(--accent); border:1px solid var(--border-strong); }
+  .hitem .hrow button { background:#2a2a2e; color:#ff7676; border:1px solid #4a2b2b; }
+  .hitem .hrow button:hover { background:#3a2020; border-color:#ff7676; }
+
+  .st-pill { font-size:11.5px; padding:2px 9px; border-radius:999px; display:inline-block; font-weight:600; }
+  .st-done { background:rgba(16,185,129,.14); color:var(--green); }
+  .st-fail { background:rgba(239,68,68,.14); color:var(--red); }
+  .st-run { background:rgba(59,130,246,.14); color:var(--blue); }
+  .st-stop { background:rgba(180,83,9,.18); color:#fbbf24; }
+  .st-ready { background:var(--accent-soft); color:var(--accent); }
+  .st-idle { background:var(--line); color:var(--muted); }
+
+  .empty { text-align:center; color:var(--muted); padding:50px 24px; font-size:13px; border:1px dashed var(--border); border-radius:14px; }
+
+  details.adv { margin-top:12px; }
+  details.adv summary { cursor:pointer; font-size:13px; color:var(--muted); outline:none; }
+  details.adv summary:hover { color:var(--accent); }
+  details.adv .adv-body { margin-top:12px; }
+
+  .log-box { background:#0b0b0d; color:#94a3b8; border:1px solid var(--border); border-radius:12px; padding:15px; font-family:Consolas,"Courier New",monospace; font-size:12.5px; line-height:1.7; max-height:240px; overflow:auto; }
+  .log-box .t { color:#475569; }
+  .log-box .ok { color:#4ade80; }
+  .log-box .err { color:#f87171; }
+  .log-box .warn { color:#fbbf24; }
+
+  .footer { text-align:center; font-size:13px; color:var(--muted); padding:26px 10px 12px; border-top:1px solid var(--border); margin-top:28px; }
+  .footer b { color:var(--accent); }
+
+  .start-bar { display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px; }
+  @media (max-width:640px){ .row-2{grid-template-columns:1fr;} .stats{grid-template-columns:repeat(2,1fr);} .start-bar{grid-template-columns:1fr;} .conn-row{grid-template-columns:1fr;} }
+/* ---------- 找回消失的任务 ---------- */
+.recover-box{margin:14px 0 4px;border:1px dashed #d9a441;border-radius:10px;background:#fffaf0;overflow:hidden}
+.recover-head{padding:9px 14px;font-size:12.5px;color:#b07b1e;cursor:pointer;user-select:none}
+.recover-head:hover{background:#fff3d6}
+.recover-body{padding:10px 14px 12px;border-top:1px dashed #e8c98a;background:#fff}
+.recover-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.recover-row input{flex:1;min-width:200px;padding:8px 10px;border:1px solid #e0c98a;border-radius:7px;font-size:13px;background:#fff}
+.recover-row input:focus{outline:none;border-color:#d9a441}
+.recover-tip{margin-top:8px;font-size:11.5px;color:#9a7a3a;line-height:1.6}
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="side-logo">秦</div>
+      <div class="side-brand-name">京东AI带货短视频</div>
+    </div>
+    <nav class="side-nav">
+      <a href="#sec-conn"><span class="ic">🔗</span>接口连接</a>
+      <a href="#sec-prompt"><span class="ic">📝</span>视频提示词</a>
+      <a href="#sec-files"><span class="ic">🖼️</span>选择素材</a>
+      <a href="#sec-gen"><span class="ic">⚙️</span>生成设置</a>
+      <a href="#sec-progress"><span class="ic">📊</span>进度统计</a>
+      <a href="#sec-result"><span class="ic">🎬</span>生成结果</a>
+      <a href="#sec-log"><span class="ic">📜</span>运行日志</a>
+    </nav>
+    <div class="side-todo">
+      <div class="st-title">🚧 待开发</div>
+      <div class="st-text">想用什么可以联系作者<br />各种大模型都可以添加<br />主打性价比</div>
+    </div>
+    <div class="side-foot">VX：<b>15670158027</b></div>
+  </aside>
+
+  <div class="header">
+    <div class="brand">
+      <div class="logo">秦</div>
+      <h1>秦大地 AI工作室</h1>
+      <span class="price">0.12RMB一条11s</span>
+      <button class="contact-btn" id="btn-batch">🖥️ 京东AI批量软件</button>
+    </div>
+    <button class="contact-btn" id="btn-contact">💰 支付方式</button>
+  </div>
+
+  <div class="container">
+    <!-- 连接 -->
+    <div class="card" id="sec-conn">
+      <div class="brand-line"><span class="qlogo">秦</span><span class="brand-line-text">AI京东短视频带货</span></div>
+      <h3><span class="dot"></span>接口连接 <span style="color:var(--accent);font-size:12px;font-weight:600;margin-left:4px;">key</span></h3>
+      <div class="conn-row">
+        <input type="password" id="key" placeholder="key 输入在这里" />
+        <button class="btn-ghost" id="btn-test">测试连接</button>
+        <span id="badge" class="badge">● 未连接</span>
+      </div>
+    </div>
+
+    <!-- 提示词 -->
+    <div class="card" id="sec-prompt">
+      <h3><span class="dot"></span>视频提示词 <span class="sub">所有图片共用这一个提示词</span><span class="tip">没有做出来的视频质量，只有写不出来的提示词</span><button class="btn-ghost" id="btn-preset" style="margin-left:auto;padding:7px 16px;font-size:13px;">✨ 内置带货提示词</button></h3>
+      <label class="field">
+        <textarea id="prompt" placeholder="例如：商品展示短视频，镜头缓慢环绕，柔和打光。可用 {filename} 代入文件名；放同名 .txt 可单独定制该图提示词。"></textarea>
+      </label>
+      <div class="row">
+        <button class="btn-ghost" id="btn-txt">导入 TXT 提示词</button>
+        <input type="file" id="txtfile" accept=".txt" hidden />
+        <span style="flex:0 0 auto; align-self:center; color:var(--muted); font-size:11px;" id="pcount">0 字</span>
+      </div>
+    </div>
+
+    <!-- 素材 -->
+    <div class="card" id="sec-files">
+      <h3><span class="dot"></span>选择素材 <span class="sub">可多选，最多 5 张</span></h3>
+      <div class="dropzone" id="dropzone">
+        <div class="plus">+</div>
+        <div class="dz-hint">点击选择图片（最多 5 张）</div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn-ghost" id="btn-files">选择图片（可多选）</button>
+        <button class="btn-ghost" id="btn-clear">清空</button>
+      </div>
+      <input type="file" id="files" accept="image/*" multiple hidden />
+      <div class="thumbs" id="thumbs"></div>
+      <div style="font-size:11px; color:var(--muted); margin-top:8px;" id="finfo">未选择素材</div>
+    </div>
+
+    <!-- 生成 -->
+    <div class="card" id="sec-gen">
+      <h3><span class="dot"></span>生成设置</h3>
+      <div class="row-2">
+        <label class="field">
+          <span>画面比例</span>
+          <select id="size">
+            <option value="9:16">9:16 竖屏</option>
+            <option value="16:9">16:9 横屏</option>
+            <option value="1:1">1:1 方形</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>时长（秒 · 固定 11）</span>
+          <input type="number" id="seconds" value="11" disabled />
+        </label>
+      </div>
+      <details class="adv">
+        <summary>更多设置（并发 / 轮询 / 输出目录）</summary>
+        <div class="adv-body">
+          <div class="row-2">
+            <label class="field"><span>并发数</span><input type="number" id="concurrency" value="3" min="1" max="100" /></label>
+            <label class="field"><span>轮询间隔（秒）</span><input type="number" id="poll" value="5" min="1" max="60" step="0.5" /></label>
+          </div>
+          <label class="check"><input type="checkbox" id="skip" checked /> 跳过已生成的成片</label>
+          <label class="check"><input type="checkbox" id="subdirs" /> 包含子文件夹中的图片</label>
+          <label class="field"><span>输出文件夹（留空则用默认 web_output）</span><input type="text" id="output" placeholder="例如 D:\带货视频" /></label>
+        </div>
+      </details>
+      <div class="start-bar" style="margin-top:12px;">
+        <button class="btn-start" id="btn-start">开始生成</button>
+        <button class="btn-green" id="btn-pause" disabled>暂停</button>
+        <button class="btn-red" id="btn-stop" disabled>停止</button>
+      </div>
+    </div>
+
+    <!-- 进度 + 统计 -->
+    <div class="card" id="sec-progress">
+      <div class="stats">
+        <div class="stat total"><div class="num" id="s-total">0</div><div class="lbl">总数</div></div>
+        <div class="stat running"><div class="num" id="s-running">0</div><div class="lbl">进行中</div></div>
+        <div class="stat done"><div class="num" id="s-done">0</div><div class="lbl">已完成</div></div>
+        <div class="stat failed"><div class="num" id="s-failed">0</div><div class="lbl">失败</div></div>
+      </div>
+      <div class="progress-wrap">
+        <span style="font-size:12px; color:var(--muted); white-space:nowrap;">总进度</span>
+        <div class="progress-bar"><div id="pbar" style="width:0%"></div></div>
+        <span class="pct" id="ppct">0%</span>
+      </div>
+    </div>
+
+    <!-- 找回消失的任务 -->
+    <div class="recover-box">
+      <div class="recover-head" id="recover-toggle">任务从网页消失了？点此用任务号找回 ›</div>
+      <div class="recover-body" id="recover-body" hidden>
+        <div class="recover-row">
+          <input type="text" id="recover-id" placeholder="粘贴中转站日志里的任务号（task_id）" />
+          <input type="text" id="recover-name" placeholder="给它起个名（可选）" />
+          <button class="btn-start" id="btn-recover" style="padding:8px 18px;">接回任务</button>
+        </div>
+        <div class="recover-tip">从中转站日志里复制那个「还在生成」的任务号，粘贴到上面点接回，服务会自动接着等它生成完，生成好就会出现在下方列表里。</div>
+      </div>
+    </div>
+
+    <!-- 结果 -->
+    <div class="section-title" id="sec-result">
+      <span class="t">生成结果</span>
+      <span><span class="count" id="jcount">0 个任务</span> <button class="btn-ghost" style="padding:5px 12px;font-size:11.5px;" id="btn-dlall" hidden>下载全部</button></span>
+    </div>
+    <div id="vempty" class="empty">还没有生成任务，选择图片并填写提示词后点击「开始生成」</div>
+    <div class="vgrid" id="vgrid"></div>
+
+    <!-- 历史生成记录（读输出文件夹，刷新/重启后仍在） -->
+    <div class="section-title" id="sec-history" style="margin-top:24px;">
+      <span class="t">历史生成记录</span>
+      <span><span class="count" id="hcount">0 个视频</span> <button class="btn-ghost" style="padding:5px 12px;font-size:11.5px;" id="btn-hreload">刷新</button></span>
+    </div>
+    <div id="hlist" class="hlist"></div>
+    <div id="hempty" class="empty">输出文件夹里还没有成片</div>
+
+    <!-- 日志 -->
+    <div class="section-title" id="sec-log" style="margin-top:24px;"><span class="t">运行日志</span></div>
+    <div class="log-box" id="logbox"></div>
+
+    <div class="footer">秦大地 AI工作室 · 图生视频 · 生成后预览，手动下载 · 联系方式见右上角</div>
+  </div>
+
+  <!-- 联系方式弹窗 -->
+  <div class="modal" id="contact-modal" hidden>
+    <div class="modal-mask" data-close="1"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <span class="t">联系方式</span>
+        <span class="x" data-close="1">×</span>
+      </div>
+      <div class="modal-body">
+        <figure><img src="assets/qr-wechat.png" alt="微信二维码" /><figcaption>扫码添加微信好友</figcaption></figure>
+        <figure><img src="assets/qr-pay.png" alt="微信支付二维码" /><figcaption>微信支付</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <!-- 京东AI批量软件弹窗 -->
+  <div class="modal" id="batch-modal" hidden>
+    <div class="modal-mask" data-close="1"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <span class="t">京东AI批量软件</span>
+        <span class="x" data-close="1">×</span>
+      </div>
+      <div class="modal-body">
+        <figure><figcaption class="txt-long">我们一起把性价比压榨到极致，11.29最新，质量很好，id格式保留原有的id重新ai新标题格格式(12345﹣商品标题）包你满意！主打性价比，机构适合用此批量软件，你顾虑到的我都懂，因为我也在做。</figcaption><img src="assets/jd-batch.png" alt="京东AI批量软件" class="img-batch" /></figure>
+      </div>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let selectedFiles = [];
+let running = false;
+let pollTimer = null;
+let currentRunId = null;
+let wasRunning = false;
+const PRESET_PROMPT = `产品素材： 以我上传商品图去识别图中的物品，把商品中的人脸去掉，然后去参考去京东商城识别物品，保持外形、配色、Logo 和按键布局、精准复刻商品外观、产品颜色颜色、材质及结构，商品清晰展示，无裁切遮挡，不替换零部件，然后生成京东好物带货短视频
+
+- **人物设定：**
+自己设定镜头，流畅瓜子脸，下颌圆润无棱角，面中饱满；深棕黑平柔原生眉，眉峰平缓；圆杏眼，自然开扇双眼皮，饱满卧蚕，深瞳，眼神柔和干净；鼻梁中等，鼻头圆润秀气；唇形圆润，薄厚适中，暖豆沙唇色；黑棕色长发，微偏分，发丝自然，蓬松不贴头皮；显白皮，白色清透肤质，淡妆，皮肤有细微肌理，米白色纹理长袖，端庄不露肩，居家室内自然光，邻家温柔耐看，真实人像，自然光，皮肤自然  。
+
+- 画面推进：选择一镜到底的方案。镜头保持稳定，真实展示产品细节。禁止切镜与套娃画面。贴纸或AI生成的乱码文字。必须符合（三维空间与地球现实现实世界的物理规则）。
+
+动作设计：自己当导演：根据识别到的商品自主去设计微小幅动作，设计成京东好物带货短视频那样子的，配合说话有轻微自然微小幅度的肢体动作，像跟朋友聊天一样。
+
+
+-卖点提取：系统根据参考图自动识别的商品，自选2个最直观的卖点进行输出（如材质、易清洁、舒适度，清洁效果，出水速度，静音，烘干效率，加热速度，定位精准度，音质音效，续航，运行速度，性能，防水，易清洁，容量，材质，安装便捷，静音、运行速度等），不夸大，如果商品不适配以上卖点，可自主制定匹配商品的卖点方案，口播视频总时长：12秒。
+
+【强制禁令】
+画面：绝对禁止画面定格、贴纸。
+词汇：禁止虚假宣传；违禁词严禁出现：极，限，最，第一，顶级，极致，绝对，唯一，万能，永久，100%，国家级，保证，承诺，安全，官方，权威，专家推荐，央视，正品，进口，纳米，量子，石墨烯，红外，负离子，理疗，养生，保健，减肥，美白，修复，杀菌，万能，消毒等。
+
+- 风格： 现实世界博主带货自然光实拍感，无滤镜美颜、场景居家休闲整洁，背景可放少量绿植点缀。
+
+- 声音： 视频开头就加入适配的背景音乐。青年女中音，国内标准普通话，语速自然，口齿清晰，条理清晰。
+
+-口播规范视：开头反问***而烦恼吗？结尾只能二选一（值得入手、可以试试、）严禁语无伦次、禁止口齿不清，禁止重复话术、禁止说废话。保证说话流畅自然`;
+const IMAGE_EXT = ['.png','.jpg','.jpeg','.webp'];
+
+/* ---------- 页面初始化：清空素材，Key 与提示词保留 ---------- */
+const LS_KEY = 'qd_key', LS_PROMPT = 'qd_prompt';
+function resetForm() {
+  $('key').value = localStorage.getItem(LS_KEY) || '';
+  $('prompt').value = localStorage.getItem(LS_PROMPT) || '';
+  $('output').value = '';
+  $('size').value = '9:16';
+  $('concurrency').value = '3';
+  $('poll').value = '5';
+  $('seconds').value = '11';
+  $('skip').checked = true;
+  $('subdirs').checked = false;
+  $('files').value = '';
+  selectedFiles = [];
+  renderFiles();
+  updateCount();
+}
+
+/* Key 与提示词输入后本地保存，刷新不丢失 */
+[['key', LS_KEY], ['prompt', LS_PROMPT]].forEach(([id, k]) => {
+  $(id).addEventListener('input', () => localStorage.setItem(k, $(id).value));
+});
+
+/* ---------- 字数 ---------- */
+function updateCount() { $('pcount').textContent = $('prompt').value.length + ' 字'; }
+$('prompt').addEventListener('input', updateCount);
+
+/* ---------- 测试连接 ---------- */
+$('btn-test').addEventListener('click', async () => {
+  const key = $('key').value.trim();
+  if (!key) { setBadge('● 未连接', ''); return; }
+  $('btn-test').disabled = true; $('btn-test').textContent = '测试中…';
+  try {
+    const r = await fetch('/api/test', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({key}) });
+    const j = await r.json();
+    if (j.ok) setBadge('● 连接成功', 'ok'); else setBadge('● 连接失败', 'err');
+    addLog(j.ok ? 'success' : 'error', j.ok ? '连接成功' : ('连接失败：' + (j.message||'未知错误')));
+  } catch (e) {
+    setBadge('● 连接失败', 'err'); addLog('error', '连接失败：' + e);
+  } finally { $('btn-test').disabled = false; $('btn-test').textContent = '测试连接'; }
+});
+function setBadge(text, cls) { const b = $('badge'); b.textContent = text; b.className = 'badge' + (cls ? ' '+cls : ''); }
+/* 清空 Key 后回到未连接的灰色状态 */
+$('key').addEventListener('input', () => { if (!$('key').value.trim()) setBadge('● 未连接', ''); });
+
+/* ---------- 导入 TXT ---------- */
+$('btn-txt').addEventListener('click', () => $('txtfile').click());
+$('txtfile').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => { $('prompt').value = reader.result; updateCount(); };
+  reader.readAsText(f, 'utf-8');
+});
+
+/* ---------- 内置提示词 ---------- */
+$('btn-preset').addEventListener('click', () => {
+  $('prompt').value = PRESET_PROMPT;
+  updateCount();
+  addLog('success', '已填入内置带货提示词，可按需修改后开始生成');
+  $('prompt').focus();
+  $('prompt').setSelectionRange(0, 0);
+});
+
+/* ---------- 选择素材 ---------- */
+const MAX_FILES = 5;
+$('dropzone').addEventListener('click', () => $('files').click());
+$('btn-files').addEventListener('click', () => $('files').click());
+$('btn-clear').addEventListener('click', () => { selectedFiles = []; renderFiles(); $('files').value = ''; });
+$('files').addEventListener('change', (e) => { mergeFiles(Array.from(e.target.files || [])); $('files').value = ''; });
+function mergeFiles(arr) {
+  const seen = new Set(selectedFiles.map(f => f.name + '|' + f.size));
+  let overflow = false;
+  for (const f of arr) {
+    const k = f.name + '|' + f.size;
+    if (seen.has(k)) continue;
+    if (selectedFiles.length >= MAX_FILES) { overflow = true; break; }
+    seen.add(k);
+    selectedFiles.push(f);
+  }
+  if (overflow) alert(`最多只能添加 ${MAX_FILES} 张图片`);
+  renderFiles();
+}
+function renderFiles() {
+  $('finfo').textContent = selectedFiles.length ? `已选择 ${selectedFiles.length} / ${MAX_FILES} 个文件` : '未选择素材';
+  const box = $('thumbs');
+  if (!selectedFiles.length) { box.innerHTML = ''; return; }
+  box.innerHTML = selectedFiles.map((f, i) => {
+    const url = URL.createObjectURL(f);
+    return `<div class="thumb-item"><img src="${url}" /><span class="rm" data-i="${i}">×</span></div>`;
+  }).join('');
+  box.querySelectorAll('.rm').forEach(el => el.addEventListener('click', (ev) => {
+    const i = +ev.target.dataset.i;
+    selectedFiles.splice(i, 1);
+    renderFiles();
+  }));
+}
+
+/* ---------- 开始 / 暂停 / 停止 ---------- */
+$('btn-start').addEventListener('click', async () => {
+  if (!selectedFiles.length) { alert('请先选择素材图片'); return; }
+  if (!$('key').value.trim()) { alert('请填写 API Key'); return; }
+  if (!$('prompt').value.trim()) { alert('请填写提示词'); return; }
+  const fd = new FormData();
+  fd.append('key', $('key').value.trim());
+  fd.append('prompt', $('prompt').value);
+  fd.append('size', $('size').value);
+  fd.append('concurrency', $('concurrency').value);
+  fd.append('poll_interval', $('poll').value);
+  fd.append('skip_existing', $('skip').checked ? '1' : '0');
+  fd.append('include_subdirs', $('subdirs').checked ? '1' : '0');
+  fd.append('output_dir', $('output').value.trim());
+  selectedFiles.forEach(f => fd.append('images', f, f.name));
+  $('btn-start').disabled = true; $('btn-start').textContent = '生成中…';
+  try {
+    const r = await fetch('/api/start', { method:'POST', body: fd });
+    const j = await r.json();
+    if (!j.ok) { alert(j.message || '启动失败'); }
+    else {
+      addLog('info', j.appended ? `已追加 ${j.count} 张素材到当前批次` : `已启动批次，共 ${j.count} 张素材`);
+      selectedFiles = []; renderFiles(); $('files').value = '';
+      setRunning(true);
+    }
+  } catch (e) { alert('启动失败：' + e); }
+  finally { $('btn-start').disabled = false; $('btn-start').textContent = '开始生成'; }
+});
+$('btn-pause').addEventListener('click', async () => {
+  await fetch('/api/pause', { method:'POST' });
+});
+$('btn-stop').addEventListener('click', async () => {
+  if (!confirm('确定停止当前批次？进行中的任务会完成后结束。')) return;
+  await fetch('/api/stop', { method:'POST' });
+});
+
+/* ---------- 手动下载 ---------- */
+async function saveToDisk(url, filename) {
+  // 视频一律保存为 .mp4，避免文件名是图片扩展名
+  filename = String(filename || 'video').replace(/\.[^./\\]+$/, '') + '.mp4';
+  // 优先弹出系统「另存为」窗口（可选桌面等位置），不支持时退回浏览器默认下载
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: '视频文件', accept: { 'video/mp4': ['.mp4'] } }],
+      });
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('读取视频失败');
+      const blob = await resp.blob();
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      addLog('success', `已另存为：${handle.name}`);
+      return true;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+    }
+  }
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  addLog('info', `已开始下载：${filename}`);
+  return true;
+}
+document.addEventListener('click', async (e) => {
+  const link = e.target.closest('a.dl-link');
+  if (!link) return;
+  e.preventDefault();
+  const name = link.getAttribute('download') || decodeURIComponent(link.href.split('/').pop());
+  await saveToDisk(link.href, name);
+});
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.btn-dl');
+  if (!btn) return;
+  const i = btn.dataset.i;
+  btn.disabled = true; btn.textContent = '下载中…';
+  try {
+    const r = await fetch(`/api/download/${currentRunId}/${i}`, { method:'POST' });
+    const j = await r.json();
+    if (!j.ok) alert('下载失败：' + (j.message||'未知错误'));
+    else if (j.media) await saveToDisk(j.media, j.name);
+  } catch (err) { alert('下载失败：' + err); }
+  finally { poll(); }
+});
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.btn-del');
+  if (!btn) return;
+  const name = decodeURIComponent(btn.dataset.name || '');  if (!name || !confirm(`确定从生成结果里移除「${name}」吗？\n（不会删除输出文件夹里的视频）`)) return;
+  btn.disabled = true;
+  try {
+    await fetch('/api/job/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name }) });
+  } catch (err) { alert('删除失败：' + err); }
+  poll();
+});
+/* ---------- 历史生成记录（读输出文件夹） ---------- */
+async function loadHistory() {
+  let j;
+  try { j = await (await fetch('/api/history')).json(); } catch (err) { return; }
+  const items = (j && j.items) || [];
+  $('hcount').textContent = items.length + ' 个视频';
+  $('hempty').style.display = items.length ? 'none' : '';
+  const box = $('hlist');
+  box.innerHTML = items.map(it => {
+    const url = '/api/media/history/' + it.rel.split('/').map(encodeURIComponent).join('/');
+    return `<div class="hitem" data-rel="${encodeURIComponent(it.rel)}">
+      <video src="${url}#t=0.1" preload="metadata" muted playsinline controls></video>
+      <div class="hmeta">
+        <div class="hname" title="${it.name}">${it.name}</div>
+        <div class="hrow"><a href="${url}" download="${it.name}">下载</a><button class="hdel">删除</button></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+$('btn-hreload').addEventListener('click', loadHistory);
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.hdel');
+  if (!btn) return;
+  const rel = decodeURIComponent(btn.closest('.hitem').dataset.rel || '');
+  if (!confirm(`删除历史记录并删除文件？\n${rel}`)) return;
+  btn.disabled = true;
+  try {
+    await fetch('/api/history/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ rel }) });
+  } catch (err) { alert('删除失败：' + err); }
+  loadHistory();
+});
+document.addEventListener('click', async (e) => {
+  const link = e.target.closest('.hitem a[download]');
+  if (!link) return;
+  e.preventDefault();
+  await saveToDisk(link.href, link.getAttribute('download') || 'video.mp4');
+});
+
+$('btn-dlall').addEventListener('click', async () => {
+  const rid = currentRunId;
+  let st;
+  try { st = await (await fetch('/api/state')).json(); } catch(e){ return; }
+  st.jobs.filter(x => x.status === '待下载').forEach(j => {
+    fetch(`/api/download/${rid}/${j.index}`, { method:'POST' }).catch(()=>{});
+  });
+  setTimeout(poll, 1500);
+});
+
+/* ---------- 轮询状态 ---------- */
+function setRunning(r) {
+  running = r;
+  /* 开始生成按钮保持可点：运行中再点会把新加的图片追加到当前批次 */
+  $('btn-pause').disabled = !r;
+  $('btn-stop').disabled = !r;
+  ['key','size','concurrency','poll','skip','subdirs','output','prompt'].forEach(id => {
+    const el = $(id); if (el) el.disabled = r;
+  });
+  /* 素材选择始终可用：运行中也能先选好下一批图片 */
+}
+function statusClass(s) {
+  if (s === '已完成' || s === '已跳过') return 'st-done';
+  if (s === '待下载') return 'st-ready';
+  if (s === '失败') return 'st-fail';
+  if (['上传中','提交中','生成中','下载中'].includes(s)) return 'st-run';
+  if (s === '已停止') return 'st-stop';
+  return 'st-idle';
+}
+function renderJobs(jobs) {
+  const grid = $('vgrid');
+  const empty = $('vempty');
+  if (!jobs.length) { grid.innerHTML = ''; empty.style.display = ''; return; }
+  empty.style.display = 'none';
+  if (grid.children.length !== jobs.length) {
+    grid.innerHTML = jobs.map((_, i) => `
+      <div class="vcard" data-i="${i}">
+        <div class="vthumb"><video preload="metadata" muted playsinline controls></video><div class="vspinner"></div></div>
+        <div class="vmeta">
+          <div class="vname"></div>
+          <div class="vrow"><span class="st-pill"></span><span class="vprog"></span></div>
+          <div class="vbar"><div></div></div>
+          <div class="vnote"></div>
+          <div class="vactions"></div>
+        </div>
+      </div>`).join('');
+  }
+  jobs.forEach((job, i) => {
+    const card = grid.children[i]; if (!card) return;
+    const v = card.querySelector('video');
+    /* 只有「成片已落盘」或「已完成待下载」才能播放；失败/排队/生成中不要挂 stream，否则会 404 出现黑屏 0:00 */
+    const playable = job.status === '已完成' || job.status === '待下载';
+    let src = '';
+    if (job.media) src = job.media;
+    else if (playable && job.task_id) src = job.stream;
+    if (src) {
+      const want = src + '#t=0.1';   /* 带时间锚点，强制渲染首帧做封面 */
+      if (v.getAttribute('src') !== want) { v.src = want; v.load(); }
+      v.style.display = '';
+    } else {
+      if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); }
+      v.style.display = 'none';
+    }
+    const sp = card.querySelector('.vspinner');
+    sp.style.display = src ? 'none' : (job.status === '失败' || job.status === '已停止' ? 'none' : 'block');
+    card.querySelector('.vname').textContent = job.name;
+    const pill = card.querySelector('.st-pill');
+    pill.textContent = job.status; pill.className = 'st-pill ' + statusClass(job.status);
+    const prog = (job.status === '等待中' || job.status === '已停止') ? '—' : (job.progress + '%');
+    card.querySelector('.vprog').textContent = prog;
+    card.querySelector('.vbar > div').style.width = Math.max(0, Math.min(100, job.progress || 0)) + '%';
+    card.querySelector('.vnote').textContent = job.note || '';
+    const act = card.querySelector('.vactions');
+    if (job.status === '待下载') {
+      act.innerHTML = `<button class="btn-dl" data-i="${i}">下载视频</button><button class="btn-del" data-name="${encodeURIComponent(job.name)}">删除</button>`;
+    } else if (job.media) {
+      const fname = decodeURIComponent(job.media.split('/').pop() || '');
+      act.innerHTML = `<a class="dl-link" href="${job.media}" download="${fname}">下载视频</a><button class="btn-del" data-name="${encodeURIComponent(job.name)}">删除</button>`;
+    } else {
+      act.innerHTML = `<button class="btn-del" data-name="${encodeURIComponent(job.name)}">删除</button>`;
+    }
+  });
+}
+async function poll() {
+  try {
+    const j = await (await fetch('/api/state')).json();
+    currentRunId = j.run_id;
+    setRunning(j.running);
+    if (wasRunning && !j.running) loadHistory();
+    wasRunning = j.running;
+    $('s-total').textContent = j.stats.total;
+    $('s-running').textContent = j.stats.running;
+    $('s-done').textContent = j.stats.done;
+    $('s-failed').textContent = j.stats.failed;
+    const readyCount = j.jobs.filter(x => x.status === '待下载').length;
+    const doneAll = j.stats.done + j.stats.failed + readyCount;
+    const pct = j.stats.total ? Math.round(doneAll / j.stats.total * 100) : 0;
+    $('pbar').style.width = pct + '%'; $('ppct').textContent = pct + '%';
+    $('jcount').textContent = j.jobs.length + ' 个任务';
+    $('btn-dlall').hidden = readyCount === 0;
+    $('btn-pause').textContent = j.paused ? '继续' : '暂停';
+    $('btn-pause').onclick = async () => { await fetch(j.paused ? '/api/resume' : '/api/pause', { method:'POST' }); };
+    renderJobs(j.jobs);
+    renderLogs(j.logs);
+  } catch (e) { /* ignore transient */ }
+}
+function renderLogs(logs) {
+  const box = $('logbox');
+  box.innerHTML = logs.map(l => {
+    const cls = l.level === 'success' ? 'ok' : l.level === 'error' ? 'err' : l.level === 'warn' ? 'warn' : '';
+    return `<div><span class="t">[${l.t}]</span> <span class="${cls}">${l.msg}</span></div>`;
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function addLog(level, msg) {
+  const now = new Date();
+  const t = String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
+  const box = $('logbox');
+  const cls = level === 'success' ? 'ok' : level === 'error' ? 'err' : level === 'warn' ? 'warn' : '';
+  box.innerHTML += `<div><span class="t">[${t}]</span> <span class="${cls}">${msg}</span></div>`;
+  box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- 左侧导航：滚动高亮当前区块 ---------- */
+(function () {
+  const links = Array.from(document.querySelectorAll('.side-nav a'));
+  const map = {};
+  links.forEach(a => { const id = a.getAttribute('href').slice(1); map[id] = a; });
+  const secs = Object.keys(map).map(id => document.getElementById(id)).filter(Boolean);
+  if (!secs.length) return;
+  const setActive = (id) => links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + id));
+  let lock = false, lockT = null;
+  const onScroll = () => {
+    if (lock) return;
+    const y = window.scrollY || window.pageYOffset;
+    const vh = window.innerHeight;
+    const docH = document.documentElement.scrollHeight;
+    let current;
+    if (y < 60) {
+      current = secs[0].id;                                  // 顶部：首项
+    } else if (y + vh >= docH - 3) {
+      current = secs[secs.length - 1].id;                    // 触底：末项
+    } else {
+      const line = y + 110;                                 // 判定线靠近视口顶部，避免跳过较高区块
+      current = secs[0].id;
+      for (const s of secs) {
+        if (s.getBoundingClientRect().top + y <= line) current = s.id;
+      }
+    }
+    setActive(current);
+  };
+  // 点击某一项时立即高亮，并短暂锁定，避免被滚动判定覆盖
+  links.forEach(a => a.addEventListener('click', () => {
+    setActive(a.getAttribute('href').slice(1));
+    lock = true;
+    clearTimeout(lockT);
+    lockT = setTimeout(() => { lock = false; onScroll(); }, 700);
+  }));
+  onScroll();
+  window.addEventListener('scroll', onScroll, { passive: true });
+})();
+
+/* ---------- 弹窗（联系方式 / 京东AI批量软件） ---------- */
+const contactModal = $('contact-modal');
+const batchModal = $('batch-modal');
+$('btn-contact').addEventListener('click', () => { contactModal.hidden = false; });
+$('btn-batch').addEventListener('click', () => { batchModal.hidden = false; });
+[contactModal, batchModal].forEach((m) => {
+  m.addEventListener('click', (e) => {
+    if (e.target.dataset.close !== undefined || e.target.classList.contains('modal-mask')) m.hidden = true;
+  });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { contactModal.hidden = true; batchModal.hidden = true; }
+});
+
+/* ---------- 全屏播放时临时取消整页缩放，避免视频被拉伸 ---------- */
+document.addEventListener('fullscreenchange', () => {
+  document.documentElement.style.zoom = document.fullscreenElement ? '1' : '';
+});
+
+/* ---------- 找回消失的任务 ---------- */
+$('recover-toggle').addEventListener('click', () => {
+  const body = $('recover-body');
+  body.hidden = !body.hidden;
+  $('recover-toggle').textContent = body.hidden
+    ? '任务从网页消失了？点此用任务号找回 ›'
+    : '任务从网页消失了？用任务号找回 ∨';
+  if (!body.hidden) $('recover-id').focus();
+});
+$('btn-recover').addEventListener('click', async () => {
+  const task_id = $('recover-id').value.trim();
+  const name = $('recover-name').value.trim();
+  if (!task_id) { alert('请先填写任务号'); return; }
+  const btn = $('btn-recover');
+  btn.disabled = true; btn.textContent = '接回中…';
+  try {
+    const r = await fetch('/api/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id, name }),
+    });
+    const j = await r.json();
+    if (!j.ok) { alert('找回失败：' + (j.message || '未知错误')); }
+    else { $('recover-id').value = ''; $('recover-name').value = ''; poll(); }
+  } catch (err) { alert('找回失败：' + err); }
+  finally { btn.disabled = false; btn.textContent = '接回任务'; }
+});
+
+/* ---------- 启动 ---------- */
+resetForm();
+setBadge('● 未连接', '');
+loadHistory();
+poll();
+pollTimer = setInterval(poll, 1200);
+</script>
+</body>
+</html>
